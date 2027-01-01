@@ -6,6 +6,7 @@ import {
   announcementMarker,
   announcementMessages,
   channelsByName,
+  discord,
   sectionItems,
 } from './announce-discord.mjs';
 
@@ -108,4 +109,23 @@ test('posts a first announcement, leaves an identical one, edits a changed one i
 test('replaces an announcement whose number of messages changed', () => {
   assert.equal(announcementAction(['a'], ['a', 'b']), 'replace');
   assert.equal(announcementAction(['a', 'b'], ['a']), 'replace');
+});
+
+test('waits for the delay Discord asks for, then sends the message again', async (t) => {
+  const answers = [Response.json({ retry_after: 0.05 }, { status: 429 }), Response.json({ id: 'm1' })];
+  const fetched = t.mock.method(globalThis, 'fetch', async () => answers.shift());
+  const startedAt = performance.now();
+
+  assert.deepEqual(await discord('jeton', 'POST', '/channels/f/messages', { content: 'a' }), { id: 'm1' });
+
+  assert.equal(fetched.mock.callCount(), 2);
+  assert.ok(performance.now() - startedAt >= 45);
+});
+
+test('gives up when Discord keeps limiting the requests', async (t) => {
+  const fetched = t.mock.method(globalThis, 'fetch', async () => Response.json({ retry_after: 0 }, { status: 429 }));
+
+  await assert.rejects(discord('jeton', 'GET', '/users/@me'), /HTTP 429/);
+
+  assert.equal(fetched.mock.callCount(), 6);
 });

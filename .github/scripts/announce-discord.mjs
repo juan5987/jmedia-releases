@@ -14,6 +14,8 @@ const CATEGORY_NAME = 'JMedia';
 const GUILD_TEXT = 0;
 const GUILD_CATEGORY = 4;
 const SUPPRESS_EMBEDS = 1 << 2;
+const TOO_MANY_REQUESTS = 429;
+const MAX_ATTEMPTS = 6;
 
 /** Rubriques des notes et salon de chacune. */
 export const SECTIONS = [
@@ -107,7 +109,8 @@ export function channelsByName(channels) {
   );
 }
 
-async function discord(token, method, path, body) {
+/** Requete a Discord ; quand il limite le debit, elle repart apres le delai qu'il demande. */
+export async function discord(token, method, path, body, attempt = 1) {
   const response = await fetch(`${DISCORD_API}${path}`, {
     method,
     headers: {
@@ -117,6 +120,11 @@ async function discord(token, method, path, body) {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (response.status === TOO_MANY_REQUESTS && attempt < MAX_ATTEMPTS) {
+    const { retry_after: seconds = 1 } = await response.json();
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil(seconds * 1000)));
+    return discord(token, method, path, body, attempt + 1);
+  }
   if (!response.ok) {
     throw new Error(`Discord ${method} ${path} : HTTP ${response.status} ${await response.text()}`);
   }
